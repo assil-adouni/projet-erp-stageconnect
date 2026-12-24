@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="hr_applicant_view_form_stage_connect" model="ir.ui.view">
+        <field name="name">hr.applicant.form.stage.connect</field>
+        <field name="model">hr.applicant</field>
+        <field name="inherit_id" ref="hr_recruitment.hr_applicant_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <group string="Analyse IA (n8n)">
+                    <field name="ai_score"/>
+                    <field name="ai_skills"/>
+                    <field name="ai_summary"/>
+                    <button name="action_analyze_with_ai" string="Analyser avec l'IA" type="object" class="btn-primary"/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="stage_matching_view_list" model="ir.ui.view">
+        <field name="name">stage.matching.list</field>
+        <field name="model">hr.applicant</field>
+        <field name="arch" type="xml">
+            <list default_order="ai_score desc">
+                <field name="display_name" string="Candidat"/>
+                <field name="job_id"/>
+                <field name="stage_id"/>
+                <field name="ai_skills"/>
+                <field name="ai_score"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="stage_matching_action" model="ir.actions.act_window">
+        <field name="name">Matching compétences / offres</field>
+        <field name="res_model">hr.applicant</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('ai_score', '>', 0)]</field>
+        <field name="view_ids" eval="[(5, 0, 0), (0, 0, {'view_mode': 'list', 'view_id': ref('stage_matching_view_list')})]"/>
+    </record>
+</odoo>

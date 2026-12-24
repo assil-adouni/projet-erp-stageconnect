@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_stage_connect_root" name="StageConnect" sequence="10"/>
+    <menuitem id="menu_stage_company" name="Entreprises partenaires" parent="menu_stage_connect_root" action="stage_company_action" sequence="10"/>
+    <menuitem id="menu_stage_convention" name="Conventions de stage" parent="menu_stage_connect_root" action="stage_convention_action" sequence="20"/>
+    <menuitem id="menu_stage_matching" name="Matching IA" parent="menu_stage_connect_root" action="stage_matching_action" sequence="30"/>
+</odoo>
