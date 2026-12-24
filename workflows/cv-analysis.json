@@ -1,0 +1,587 @@
+{
+  "name": "StageConnect - Analyse IA des CV",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Workflow 1 : analyse IA des CV\n1. Credentials à choisir : Odoo API et Google Gemini.\n2. Webhook appelé par Odoo (action automatisée ou bouton « Analyser avec l'IA »).\n3. Si aucun CV n'est trouvé (Odoo 18+), remplacer res_model par hr.candidate et res_id par candidate_id.\n4. Activer les 2 nœuds Email après avoir configuré un SMTP.",
+        "height": 200,
+        "width": 460
+      },
+      "id": "node-0",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cv-analysis",
+        "options": {}
+      },
+      "id": "node-1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        100
+      ],
+      "webhookId": "b1c2d3e4-1111-4222-8333-cv0analysis01"
+    },
+    {
+      "parameters": {
+        "resource": "custom",
+        "customResource": "hr.applicant",
+        "operation": "get",
+        "customResourceId": "={{ $json.body.applicant_id || $json.body._id }}",
+        "options": {}
+      },
+      "id": "node-2",
+      "name": "Get Applicant",
+      "type": "n8n-nodes-base.odoo",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        100
+      ],
+      "credentials": {
+        "odooApi": {
+          "id": "",
+          "name": "Odoo account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "custom",
+        "customResource": "hr.job",
+        "operation": "get",
+        "customResourceId": "={{ Array.isArray($json.job_id) ? $json.job_id[0] : $json.job_id }}",
+        "options": {}
+      },
+      "id": "node-3",
+      "name": "Get Job",
+      "type": "n8n-nodes-base.odoo",
+      "typeVersion": 1,
+      "position": [
+        140,
+        100
+      ],
+      "credentials": {
+        "odooApi": {
+          "id": "",
+          "name": "Odoo account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "custom",
+        "customResource": "ir.attachment",
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 1,
+        "filterRequest": {
+          "filter": [
+            {
+              "fieldName": "res_model",
+              "operator": "equal",
+              "value": "hr.applicant"
+            },
+            {
+              "fieldName": "res_id",
+              "operator": "equal",
+              "value": "={{ $('Get Applicant').item.json.id }}"
+            },
+            {
+              "fieldName": "mimetype",
+              "operator": "equal",
+              "value": "application/pdf"
+            }
+          ]
+        },
+        "options": {
+          "fieldsList": [
+            "name",
+            "datas",
+            "mimetype"
+          ]
+        }
+      },
+      "id": "node-4",
+      "name": "Get CV Attachment",
+      "type": "n8n-nodes-base.odoo",
+      "typeVersion": 1,
+      "position": [
+        360,
+        100
+      ],
+      "credentials": {
+        "odooApi": {
+          "id": "",
+          "name": "Odoo account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const att = $input.first().json;\nif (!att || !att.datas) {\n  return [{ json: { cvName: '', text: '' } }];\n}\nconst bin = await this.helpers.prepareBinaryData(Buffer.from(att.datas, 'base64'), att.name || 'cv.pdf', 'application/pdf');\nreturn [{ json: { cvName: att.name }, binary: { data: bin } }];"
+      },
+      "id": "node-5",
+      "name": "Base64 to PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        580,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "id": "node-6",
+      "name": "Extract CV Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        800,
+        100
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ \"OFFRE : \" + $('Get Job').item.json.name + \"\\n\" + String($('Get Job').item.json.description || '').replace(/<[^>]*>/g, ' ') + \"\\n\\nCV :\\n\" + ($json.text || '') }}",
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "Tu es un assistant de recrutement. On te donne une offre (stage ou emploi) et le texte d'un CV.\nRéponds UNIQUEMENT par un objet JSON valide, sans texte avant ou après et sans balises markdown, avec exactement ces clés :\n{\"name\": \"\", \"email\": \"\", \"phone\": \"\", \"skills\": [\"...\"], \"education\": \"\", \"experience_years\": 0, \"languages\": [\"...\"], \"score\": 0, \"justification\": \"\"}\nRègles pour \"score\" (entier de 0 à 100) :\n- 60 % : correspondance entre les compétences du CV et les compétences requises de l'offre ;\n- 20 % : compétences appréciées, projets et expériences pertinents ;\n- 10 % : niveau d'études demandé ;\n- 10 % : langues demandées.\nSi le CV est vide ou illisible, mets score à 0.\n\"justification\" : 2 ou 3 phrases en français qui expliquent le score."
+        }
+      },
+      "id": "node-7",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1020,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {}
+      },
+      "id": "node-8",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        320
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.output || '';\nconst m = raw.match(/\\{[\\s\\S]*\\}/);\nlet d = {};\ntry { d = JSON.parse(m ? m[0] : '{}'); } catch (e) { d = {}; }\nconst score = Math.max(0, Math.min(100, Math.round(Number(d.score) || 0)));\nconst skills = Array.isArray(d.skills) ? d.skills.join(', ') : (d.skills || '');\nlet decision = 'Vérification manuelle';\nif (score >= 70) decision = 'Présélectionné';\nelse if (score >= 40) decision = 'À examiner';\nelse if (score > 0) decision = 'Refus';\nconst body = $('Webhook').first().json.body;\nconst applicantId = body.applicant_id || body._id;\nconst justification = d.justification || 'CV illisible ou analyse impossible : vérification manuelle requise.';\nreturn [{ json: { applicantId, score, skills, decision, summary: '[' + decision + '] ' + justification, name: d.name || '', email: d.email || '' } }];"
+      },
+      "id": "node-9",
+      "name": "Parse AI Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "custom",
+        "customResource": "hr.applicant",
+        "operation": "update",
+        "customResourceId": "={{ $json.applicantId }}",
+        "fieldsToCreateOrUpdate": {
+          "fields": [
+            {
+              "fieldName": "ai_score",
+              "fieldValue": "={{ $json.score }}"
+            },
+            {
+              "fieldName": "ai_skills",
+              "fieldValue": "={{ $json.skills }}"
+            },
+            {
+              "fieldName": "ai_summary",
+              "fieldValue": "={{ $json.summary }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-10",
+      "name": "Update Applicant",
+      "type": "n8n-nodes-base.odoo",
+      "typeVersion": 1,
+      "position": [
+        1580,
+        100
+      ],
+      "credentials": {
+        "odooApi": {
+          "id": "",
+          "name": "Odoo account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "c-Présélectionné (≥70)-0",
+                    "leftValue": "={{ $('Parse AI Result').item.json.score }}",
+                    "rightValue": 70,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Présélectionné (≥70)"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "c-À examiner (40-69)-0",
+                    "leftValue": "={{ $('Parse AI Result').item.json.score }}",
+                    "rightValue": 40,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  },
+                  {
+                    "id": "c-À examiner (40-69)-1",
+                    "leftValue": "={{ $('Parse AI Result').item.json.score }}",
+                    "rightValue": 70,
+                    "operator": {
+                      "type": "number",
+                      "operation": "lt"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "À examiner (40-69)"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "c-Refus (<40)-0",
+                    "leftValue": "={{ $('Parse AI Result').item.json.score }}",
+                    "rightValue": 0,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gt"
+                    }
+                  },
+                  {
+                    "id": "c-Refus (<40)-1",
+                    "leftValue": "={{ $('Parse AI Result').item.json.score }}",
+                    "rightValue": 40,
+                    "operator": {
+                      "type": "number",
+                      "operation": "lt"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Refus (<40)"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "c-Vérification manuelle-0",
+                    "leftValue": "={{ $('Parse AI Result').item.json.score }}",
+                    "rightValue": 0,
+                    "operator": {
+                      "type": "number",
+                      "operation": "lte"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Vérification manuelle"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-11",
+      "name": "Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1800,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "stageconnect@projet.com",
+        "toEmail": "admin@projet.com",
+        "subject": "=Candidat présélectionné ({{ $('Parse AI Result').item.json.score }}/100)",
+        "emailFormat": "text",
+        "text": "={{ $('Parse AI Result').item.json.summary }}\n\nCompétences : {{ $('Parse AI Result').item.json.skills }}",
+        "options": {}
+      },
+      "id": "node-12",
+      "name": "Email recruteur",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2040,
+        -60
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {},
+      "id": "node-13",
+      "name": "A examiner",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2040,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "stageconnect@projet.com",
+        "toEmail": "={{ $('Parse AI Result').item.json.email }}",
+        "subject": "Votre candidature",
+        "emailFormat": "text",
+        "text": "Bonjour,\n\nMerci pour votre candidature. Après examen de votre profil, nous ne pouvons pas y donner suite pour cette offre. Nous vous encourageons à consulter nos autres offres.\n\nCordialement,\nL'équipe StageConnect",
+        "options": {}
+      },
+      "id": "node-14",
+      "name": "Email refus",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2040,
+        220
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {},
+      "id": "node-15",
+      "name": "Verification manuelle",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2040,
+        360
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get Applicant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Applicant": {
+      "main": [
+        [
+          {
+            "node": "Get Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Job": {
+      "main": [
+        [
+          {
+            "node": "Get CV Attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get CV Attachment": {
+      "main": [
+        [
+          {
+            "node": "Base64 to PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Base64 to PDF": {
+      "main": [
+        [
+          {
+            "node": "Extract CV Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract CV Text": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Result": {
+      "main": [
+        [
+          {
+            "node": "Update Applicant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Applicant": {
+      "main": [
+        [
+          {
+            "node": "Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision": {
+      "main": [
+        [
+          {
+            "node": "Email recruteur",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "A examiner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email refus",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verification manuelle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
